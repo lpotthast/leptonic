@@ -392,24 +392,14 @@ impl FocusState {
     }
 }
 
-/// The tracking of one window: its listeners (removed when dropped) and the replaced
-/// `HTMLElement.prototype.focus`.
+/// The tracking of one window: its listeners and the replaced `HTMLElement.prototype.focus`,
+/// both removed when dropped.
 #[cfg(not(feature = "ssr"))]
 struct WindowTracking {
     window: wasm_bindgen::JsValue,
-    /// The original `HTMLElement.prototype.focus` and the closure its replacement calls, kept for
-    /// restoration (`None` when the prototype couldn't be patched).
-    focus_override: Option<FocusOverride>,
+    /// `None` when the prototype couldn't be patched.
+    _focus_override: Option<prototype_focus::FocusOverride>,
     _listeners: Vec<Listener>,
-}
-
-#[cfg(not(feature = "ssr"))]
-impl Drop for WindowTracking {
-    fn drop(&mut self) {
-        if let Some(focus_override) = &self.focus_override {
-            focus_override.uninstall();
-        }
-    }
 }
 
 // The tracked windows (react-aria's `hasSetupGlobalListeners`): the default one, plus iframes
@@ -472,12 +462,12 @@ fn setup_global_focus_events(element: Option<&web_sys::Element>) {
 
     // Programmatic `focus()` calls shouldn't change the modality, while other focus events
     // without a preceding user event (e.g. screen reader focus) switch it to virtual.
-    let focus_override = FocusOverride::install(&window, state);
+    let focus_override = override_focus(&window, state);
 
     TRACKED_WINDOWS.with_borrow_mut(|tracked| {
         tracked.push(WindowTracking {
             window: window_js,
-            focus_override,
+            _focus_override: focus_override,
             _listeners: listeners,
         });
     });
@@ -659,40 +649,20 @@ fn resolve_window_and_document(
     }
 }
 
-/// The replaced `HTMLElement.prototype.focus` of a window: its replacement marks the next focus
-/// event as programmatic (`has_event_before_focus`) and calls the original.
+/// Replaces `HTMLElement.prototype.focus` of `window` with a wrapper that marks the next focus
+/// event as programmatic (`has_event_before_focus`) and calls the wrapped method.
 #[cfg(not(feature = "ssr"))]
-struct FocusOverride {
-    prototype: js_sys::Object,
-    original_focus: js_sys::Function,
-    /// Called by the replacement; must live as long as the replacement is installed.
-    _trap: prototype_focus::FocusTrap,
-}
-
-#[cfg(not(feature = "ssr"))]
-impl FocusOverride {
-    fn install(window: &web_sys::Window, state: &'static FocusState) -> Option<Self> {
-        use wasm_bindgen::closure::Closure;
-
-        let (prototype, original_focus) = prototype_focus::prototype_and_focus(window)?;
-        let trap: prototype_focus::FocusTrap = Closure::new(
-            move |original: js_sys::Function, this: wasm_bindgen::JsValue, args: js_sys::Array| {
-                state.set_has_event_before_focus(true);
-                js_sys::Reflect::apply(&original, &this, &args)
-            },
-        );
-        let replacement = prototype_focus::wrap_focus(&original_focus, &trap);
-        prototype_focus::define_focus(&prototype, &replacement).then_some(Self {
-            prototype,
-            original_focus,
-            _trap: trap,
-        })
-    }
-
-    /// Puts the original `focus` back.
-    fn uninstall(&self) {
-        prototype_focus::define_focus(&self.prototype, &self.original_focus);
-    }
+fn override_focus(
+    window: &web_sys::Window,
+    state: &'static FocusState,
+) -> Option<prototype_focus::FocusOverride> {
+    let trap: prototype_focus::FocusTrap = wasm_bindgen::closure::Closure::new(
+        move |wrapped: js_sys::Function, this: wasm_bindgen::JsValue, args: js_sys::Array| {
+            state.set_has_event_before_focus(true);
+            js_sys::Reflect::apply(&wrapped, &this, &args)
+        },
+    );
+    prototype_focus::FocusOverride::install(window, trap)
 }
 
 /// Stops tracking a window (its listeners are removed and the original `focus` restored when its

@@ -375,23 +375,22 @@ fn has_selected_text_while_focused(target: &web_sys::Element) -> bool {
             .is_some_and(|doc| doc.active_element().as_ref() == Some(target))
 }
 
-/// Overrides `HTMLElement.prototype.focus` to focus without scrolling the page; unless the caller
+/// Overrides `HTMLElement.prototype.focus` to focus without scrolling the page. Unless the caller
 /// asked for `preventScroll`, the element is then scrolled into view within its scroll parents.
-/// Returns the function restoring the original method.
+/// Returns the function removing the override.
 fn override_focus(window: &web_sys::Window) -> Option<Restore> {
     use js_sys::{Array, Function, Object, Reflect};
 
-    let (prototype, original_focus) = prototype_focus::prototype_and_focus(window)?;
     let doc = window.document()?;
     let trap: prototype_focus::FocusTrap =
-        Closure::new(move |original: Function, this: JsValue, args: Array| {
+        Closure::new(move |wrapped: Function, this: JsValue, args: Array| {
             let options = args.get(0);
             let keyboard_was_open = get_active_element(&doc)
                 .is_some_and(|active| crate::utils::focusability::will_open_keyboard(&active));
             // The caller's options, with `preventScroll`.
             let forwarded = Object::assign(&Object::new(), options.unchecked_ref());
             let _ = Reflect::set(&forwarded, &"preventScroll".into(), &JsValue::TRUE);
-            let result = Reflect::apply(&original, &this, &Array::of1(&forwarded))?;
+            let result = Reflect::apply(&wrapped, &this, &Array::of1(&forwarded))?;
             let caller_prevents_scroll = options.is_object()
                 && Reflect::get(&options, &"preventScroll".into()).is_ok_and(|v| v.is_truthy());
             if !caller_prevents_scroll && let Ok(element) = this.dyn_into::<HtmlElement>() {
@@ -399,14 +398,8 @@ fn override_focus(window: &web_sys::Window) -> Option<Restore> {
             }
             Ok(result)
         });
-    let wrapper = prototype_focus::wrap_focus(&original_focus, &trap);
-    prototype_focus::define_focus(&prototype, &wrapper);
-
-    Some(Box::new(move || {
-        prototype_focus::define_focus(&prototype, &original_focus);
-        // The wrapper is gone from the prototype: its trap can go.
-        drop(trap);
-    }))
+    let focus_override = prototype_focus::FocusOverride::install(window, trap)?;
+    Some(Box::new(move || drop(focus_override)))
 }
 
 /// Scrolls `target` into view once the on-screen keyboard settled: immediately when it was open
