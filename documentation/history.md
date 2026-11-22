@@ -5,6 +5,15 @@ documents `README.md` lists; git history has the details. Most recent first.
 
 ## Library
 
+### 2026-11-22
+
+- Leptonic works under a strict Content Security Policy ("Content Security Policy", `leptos-and-dom.md`). The focus
+  overrides of `use_focus_visible` (every page) and of `use_prevent_scroll` (iOS) were built with `new Function`,
+  which threw without `'unsafe-eval'`, so focus-modality tracking never set up. They are `Proxy`s with a Rust `apply`
+  trap now (`utils/prototype_focus.rs`), and js-sys' `unsafe-eval` feature is no longer needed. `use_prevent_scroll`
+  adopts a constructed style sheet instead of injecting a `<style>` element. The focus override of an iframe's window
+  no longer fails on `instanceof Object` across windows. Not run in the browser: the test-app doesn't build (`PLAN.md`).
+
 ### 2026-10-22
 
 - Removing a toolbar (or a `ToggleButtonGroup`) while one of its controls has the focus no longer panics: the

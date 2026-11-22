@@ -48,6 +48,7 @@ pub mod pointer_type;
 pub(crate) mod prevent_focus;
 pub mod probe;
 pub mod propagation_control;
+pub(crate) mod prototype_focus;
 pub(crate) mod reactions;
 pub(crate) mod recent_cache;
 #[cfg(not(feature = "ssr"))]

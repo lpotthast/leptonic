@@ -17,12 +17,19 @@
 //   `runAfterKeyboard`/`runAfterKeyboardTransition`, which build on its on-screen keyboard
 //   tracker (`utils/keyboard.tsx`, commit 5a6c32500, shared with `useViewportSize` and overlay
 //   placement); leptonic has no port of that tracker yet.
+// - WebKit on iOS: the `overscroll-behavior: contain` rule for every element is a constructed
+//   style sheet, adopted before the document's other adopted style sheets (react-aria prepends a
+//   `<style>` element to `<head>`, with the nonce of `<meta name="csp-nonce">`). A Content
+//   Security Policy restricts `<style>` elements but not constructed style sheets, so no nonce is
+//   needed. The rule's anonymous layer comes after the layers of the document's own style sheets
+//   then, so it overrides an `overscroll-behavior` that one of their layers sets (unlayered rules
+//   still override it).
+// - The focus override is a `Proxy` of the original `focus` (`utils::prototype_focus`), not a
+//   JavaScript function, so that a Content Security Policy without `'unsafe-eval'` allows it.
 //
 // ## OMITTED FEATURES
 // - `UNSTABLE_overrideFocus` (the focus override for other browsers than WebKit on iOS): an
 //   unstable, private option.
-// - The `__webpack_nonce__` fallback for the CSP nonce of the injected `<style>`: webpack-specific;
-//   the nonce comes from `<meta name|property="csp-nonce">`.
 //
 // =============================================================================
 
@@ -38,6 +45,7 @@ use web_sys::HtmlElement;
 
 use crate::utils::{
     platform::{browser, device},
+    prototype_focus,
     shadow_dom::{get_active_element, get_event_target},
 };
 
@@ -234,18 +242,15 @@ fn prevent_scroll_mobile_webkit() -> Option<Restore> {
 
     // Prevent scrolling up when at the top and scrolling down when at the bottom of a nested
     // scrollable area, otherwise mobile Safari will start scrolling the window instead. This must
-    // be applied before the touchstart event as of iOS 26, so inject it as a <style> element.
-    let style: web_sys::HtmlStyleElement = doc.create_element("style").ok()?.unchecked_into();
-    if let Some(nonce) = csp_nonce(&doc) {
-        let _ = js_sys::Reflect::set(&style, &"nonce".into(), &nonce.into());
-    }
-    style.set_text_content(Some(
+    // be applied before the touchstart event as of iOS 26, so it is a style sheet for every
+    // element. A constructed style sheet, because a Content Security Policy may refuse a `<style>`
+    // element.
+    if let Some(remove_style_sheet) = adopt_style_sheet(
+        &doc,
         "@layer {\n  * {\n    overscroll-behavior: contain;\n  }\n}",
-    ));
-    if let Some(head) = doc.head() {
-        let _ = head.prepend_with_node_1(&style);
+    ) {
+        restores.push(remove_style_sheet);
     }
-    restores.push(Box::new(move || style.remove()));
 
     let on_touch_move = move |e: web_sys::TouchEvent| {
         // Allow pinch-zooming.
@@ -370,75 +375,38 @@ fn has_selected_text_while_focused(target: &web_sys::Element) -> bool {
             .is_some_and(|doc| doc.active_element().as_ref() == Some(target))
 }
 
-/// Overrides `HTMLElement.prototype.focus` (with `Reflect.defineProperty`, which also works when
-/// `focus` is an accessor) to focus without scrolling the page; unless the caller asked for
-/// `preventScroll`, the element is then scrolled into view within its scroll parents. Returns the
-/// function restoring the original method.
+/// Overrides `HTMLElement.prototype.focus` to focus without scrolling the page; unless the caller
+/// asked for `preventScroll`, the element is then scrolled into view within its scroll parents.
+/// Returns the function restoring the original method.
 fn override_focus(window: &web_sys::Window) -> Option<Restore> {
-    use js_sys::{Function, Reflect};
+    use js_sys::{Array, Function, Object, Reflect};
 
-    let prototype = Reflect::get(window, &"HTMLElement".into())
-        .and_then(|ctor| Reflect::get(&ctor, &"prototype".into()))
-        .ok()?;
-    let original_focus = Reflect::get(&prototype, &"focus".into()).ok()?;
-    if !original_focus.is_function() {
-        return None;
-    }
-
-    // Called after the element was focused: `focused` and whether the keyboard was open before.
-    let scroll =
-        Closure::<dyn Fn(JsValue, bool)>::new(|element: JsValue, keyboard_was_open: bool| {
-            if let Ok(element) = element.dyn_into::<HtmlElement>() {
+    let (prototype, original_focus) = prototype_focus::prototype_and_focus(window)?;
+    let doc = window.document()?;
+    let trap: prototype_focus::FocusTrap =
+        Closure::new(move |original: Function, this: JsValue, args: Array| {
+            let options = args.get(0);
+            let keyboard_was_open = get_active_element(&doc)
+                .is_some_and(|active| crate::utils::focusability::will_open_keyboard(&active));
+            // The caller's options, with `preventScroll`.
+            let forwarded = Object::assign(&Object::new(), options.unchecked_ref());
+            let _ = Reflect::set(&forwarded, &"preventScroll".into(), &JsValue::TRUE);
+            let result = Reflect::apply(&original, &this, &Array::of1(&forwarded))?;
+            let caller_prevents_scroll = options.is_object()
+                && Reflect::get(&options, &"preventScroll".into()).is_ok_and(|v| v.is_truthy());
+            if !caller_prevents_scroll && let Ok(element) = this.dyn_into::<HtmlElement>() {
                 scroll_into_view_when_ready(element, keyboard_was_open);
             }
+            Ok(result)
         });
-    let make_wrapper = Function::new_with_args(
-        "focus, willOpenKeyboard, scroll",
-        "return function (opts) {
-            let active = document.activeElement;
-            while (active && active.shadowRoot && active.shadowRoot.activeElement) {
-                active = active.shadowRoot.activeElement;
-            }
-            let keyboardWasOpen = active != null && willOpenKeyboard(active);
-            focus.call(this, Object.assign({}, opts, {preventScroll: true}));
-            if (!opts || !opts.preventScroll) {
-                scroll(this, keyboardWasOpen);
-            }
-        };",
-    );
-    let will_open_keyboard = Closure::<dyn Fn(JsValue) -> bool>::new(|element: JsValue| {
-        element
-            .dyn_ref::<web_sys::Element>()
-            .is_some_and(crate::utils::focusability::will_open_keyboard)
-    });
-    let wrapper = make_wrapper
-        .call3(
-            &JsValue::NULL,
-            &original_focus,
-            will_open_keyboard.as_ref(),
-            scroll.as_ref(),
-        )
-        .ok()?;
-    define_focus(&prototype, &wrapper);
+    let wrapper = prototype_focus::wrap_focus(&original_focus, &trap);
+    prototype_focus::define_focus(&prototype, &wrapper);
 
     Some(Box::new(move || {
-        define_focus(&prototype, &original_focus);
-        // The wrapper is gone from the prototype: its callbacks can go.
-        drop((scroll, will_open_keyboard));
+        prototype_focus::define_focus(&prototype, &original_focus);
+        // The wrapper is gone from the prototype: its trap can go.
+        drop(trap);
     }))
-}
-
-/// Sets `prototype.focus` to `value` as a configurable, writable data property.
-fn define_focus(prototype: &JsValue, value: &JsValue) {
-    let descriptor = js_sys::Object::new();
-    let _ = js_sys::Reflect::set(&descriptor, &"configurable".into(), &JsValue::TRUE);
-    let _ = js_sys::Reflect::set(&descriptor, &"writable".into(), &JsValue::TRUE);
-    let _ = js_sys::Reflect::set(&descriptor, &"value".into(), value);
-    let _ = js_sys::Reflect::define_property(
-        prototype.unchecked_ref::<js_sys::Object>(),
-        &"focus".into(),
-        &descriptor,
-    );
 }
 
 /// Scrolls `target` into view once the on-screen keyboard settled: immediately when it was open
@@ -553,23 +521,6 @@ fn add_event<E: JsCast + 'static>(
     })
 }
 
-/// The CSP nonce for injected `<style>` elements, from `<meta name|property="csp-nonce">`
-/// (react-aria's `getNonce`): its `nonce` (browsers hide the attribute), else its `content`.
-fn csp_nonce(doc: &web_sys::Document) -> Option<String> {
-    let meta = doc
-        .query_selector(r#"meta[name="csp-nonce"], meta[property="csp-nonce"]"#)
-        .ok()
-        .flatten()?;
-    js_sys::Reflect::get(&meta, &"nonce".into())
-        .ok()
-        .and_then(|nonce| nonce.as_string())
-        .filter(|nonce| !nonce.is_empty())
-        .or_else(|| {
-            meta.get_attribute("content")
-                .filter(|content| !content.is_empty())
-        })
-}
-
 /// Sets a CSS property on an element, returning the function that restores the previous value
 /// and priority (react-aria's `setStyle`).
 fn set_style(element: &HtmlElement, property: &'static str, value: &str) -> Restore {
@@ -584,4 +535,27 @@ fn set_style(element: &HtmlElement, property: &'static str, value: &str) -> Rest
             let _ = style.set_property_with_priority(property, &initial_value, &initial_priority);
         }
     })
+}
+
+/// Adds a style sheet holding `css` to the document's adopted style sheets, before the others,
+/// returning the function removing it again. `None` when the browser can't construct style sheets
+/// (WebKit before 16.4).
+fn adopt_style_sheet(doc: &web_sys::Document, css: &str) -> Option<Restore> {
+    let sheet = web_sys::CssStyleSheet::new().ok()?;
+    sheet.replace_sync(css).ok()?;
+    let sheet: JsValue = sheet.into();
+    // A new array: older browsers expose the adopted style sheets as a frozen array.
+    let sheets = js_sys::Array::from(&doc.adopted_style_sheets());
+    sheets.unshift(&sheet);
+    doc.set_adopted_style_sheets(&sheets);
+    let doc = doc.clone();
+    Some(Box::new(move || {
+        let remaining = js_sys::Array::new();
+        for adopted in doc.adopted_style_sheets().iter() {
+            if adopted != sheet {
+                remaining.push(&adopted);
+            }
+        }
+        doc.set_adopted_style_sheets(&remaining);
+    }))
 }

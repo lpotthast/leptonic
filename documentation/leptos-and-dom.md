@@ -242,3 +242,15 @@ values computed at runtime through the non-panicking helpers in `utils/styles.rs
   hydration (and every reactive change) writes the `Styles` string whole, so a `style:` directive (or `style=`,
   `attr:style`) on the same element is lost, even with static `Styles`. On atoms, pass `styles=`, never `style:`
   (verified in the browser, 2026-10-16).
+
+## Content Security Policy
+
+Apps may send a strict Content Security Policy: scripts only with a nonce and without `'unsafe-eval'`, style sheets
+only from files (`style-src 'self'`), `style` attributes allowed (`style-src-attr 'unsafe-inline'`, which the
+attributes that `Styles` writes need). Leptonic works under such a policy:
+
+- **No JavaScript from strings:** no `js_sys::Function::new_*`, `eval` or string timers (js-sys' feature
+  `unsafe-eval`, which leptonic doesn't enable). A wrapper that needs the `this` of its call is a `Proxy` whose
+  `apply` trap is a Rust closure (`utils/prototype_focus.rs`).
+- **No `<style>` or `<script>` elements:** a rule for many elements goes into a constructed style sheet
+  (`document.adoptedStyleSheets`, as `use_prevent_scroll` does on iOS), a style of one element into its `style`.

@@ -8,6 +8,9 @@ starts with a failing test.
 
 ## Waiting on the user
 
+- **The test-app doesn't build** (2026-11-22): it patches Leptos with `~/dev/leptos`, branch `leptonic-metrics`
+  (`reactive_graph`'s `metrics` feature), and that branch no longer exists there (`~/dev/leptos` is on `main`,
+  0.9.0-rc0). No browser test can run until it is back. Then add the cases below ("Coverage gaps": CSP, iframe focus).
 - **Leptos issues to file** (repros and drafts in `~/dev/leptos-issue-repros/`; file them?):
   - `a-effect-skips-run` (reactive_graph 0.2.15, also 0.9.0-beta2): an effect run is skipped when a memo recomputes
     while the effect checks a downstream memo that comes out unchanged ("Effect Read Order", `leptos-and-dom.md`).
@@ -474,6 +477,9 @@ allocated bytes (`documentation/conventions.md`).
   - 15 non-empty `/tmp/org.chromium.Chromium.scoped_dir.*` from 2026-10-09: find which session lets chromedriver
     create them (profiles belong in `<target>/tmp/browser-test-profiles`).
 - [ ] Coverage gaps:
+  - A fixture under a strict Content Security Policy (nonce scripts, no `'unsafe-eval'`, `style-src 'self'`): no
+    `securitypolicyviolation` while hooks set up and overlays open. A programmatic `focus()` in a tracked iframe keeps
+    the modality (`prototype_focus::prototype_and_focus` across windows).
   - Atoms no fixture uses: `FocusManagerProvider`, `ClearPressResponder`, `SliderMarks`/`SliderMark`.
   - Behaviors without any test: DnD auto-scroll (`use_auto_scroll`, WebKit-only), the long-press-to-select
     description (`use_highlight_selection_description`).

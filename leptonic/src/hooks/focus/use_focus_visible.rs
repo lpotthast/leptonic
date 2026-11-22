@@ -21,6 +21,7 @@ use crate::utils::{
     key::{KeyboardEventKey, KeyboardKey},
     platform::device::is_mac,
     prevent_focus::is_ignoring_focus_events,
+    prototype_focus,
     shadow_dom::get_active_element,
     virtual_click::is_virtual_click,
 };
@@ -59,6 +60,9 @@ use crate::utils::{
 // - A `use_focus_visible` created after such a silent change starts with the modality stored
 //   then (react-aria: `autoFocus || isFocusVisible()`), and follows every later notification of
 //   its kind.
+// - The replaced `HTMLElement.prototype.focus` is a `Proxy` of the original
+//   (`utils::prototype_focus`), not a JavaScript function, so that a Content Security Policy
+//   without `'unsafe-eval'` allows it.
 //
 // ## OMITTED FEATURES
 // - The `mousedown`/`mousemove`/`mouseup` fallbacks for environments without `PointerEvent`
@@ -660,59 +664,35 @@ fn resolve_window_and_document(
 #[cfg(not(feature = "ssr"))]
 struct FocusOverride {
     prototype: js_sys::Object,
-    original_focus: wasm_bindgen::JsValue,
+    original_focus: js_sys::Function,
     /// Called by the replacement; must live as long as the replacement is installed.
-    _set_flag: wasm_bindgen::closure::Closure<dyn FnMut()>,
+    _trap: prototype_focus::FocusTrap,
 }
 
 #[cfg(not(feature = "ssr"))]
 impl FocusOverride {
-    /// Replaces `HTMLElement.prototype.focus` of `window`, with `Reflect.defineProperty` (not an
-    /// assignment), so it works even when `focus` is an accessor without a setter.
     fn install(window: &web_sys::Window, state: &'static FocusState) -> Option<Self> {
-        use js_sys::{Function, Object, Reflect};
-        use wasm_bindgen::{JsValue, closure::Closure};
+        use wasm_bindgen::closure::Closure;
 
-        let prototype: Object = Reflect::get(window, &"HTMLElement".into())
-            .and_then(|ctor| Reflect::get(&ctor, &"prototype".into()))
-            .ok()?
-            .dyn_into()
-            .ok()?;
-        let original_focus = Reflect::get(&prototype, &"focus".into())
-            .ok()
-            .filter(JsValue::is_function)?;
-        let set_flag = Closure::<dyn FnMut()>::new(move || {
-            state.set_has_event_before_focus(true);
-        });
-        let replacement = Function::new_with_args(
-            "original, setFlag",
-            "return function focus() { setFlag(); return original.apply(this, arguments); };",
-        )
-        .call2(&JsValue::NULL, &original_focus, set_flag.as_ref())
-        .ok()?;
-        define_focus(&prototype, &replacement).then_some(Self {
+        let (prototype, original_focus) = prototype_focus::prototype_and_focus(window)?;
+        let trap: prototype_focus::FocusTrap = Closure::new(
+            move |original: js_sys::Function, this: wasm_bindgen::JsValue, args: js_sys::Array| {
+                state.set_has_event_before_focus(true);
+                js_sys::Reflect::apply(&original, &this, &args)
+            },
+        );
+        let replacement = prototype_focus::wrap_focus(&original_focus, &trap);
+        prototype_focus::define_focus(&prototype, &replacement).then_some(Self {
             prototype,
             original_focus,
-            _set_flag: set_flag,
+            _trap: trap,
         })
     }
 
     /// Puts the original `focus` back.
     fn uninstall(&self) {
-        define_focus(&self.prototype, &self.original_focus);
+        prototype_focus::define_focus(&self.prototype, &self.original_focus);
     }
-}
-
-/// Defines `prototype.focus` as a writable, configurable data property holding `value`.
-#[cfg(not(feature = "ssr"))]
-fn define_focus(prototype: &js_sys::Object, value: &wasm_bindgen::JsValue) -> bool {
-    use js_sys::{Object, Reflect};
-
-    let descriptor = Object::new();
-    let _ = Reflect::set(&descriptor, &"configurable".into(), &true.into());
-    let _ = Reflect::set(&descriptor, &"writable".into(), &true.into());
-    let _ = Reflect::set(&descriptor, &"value".into(), value);
-    Reflect::define_property(prototype, &"focus".into(), &descriptor).unwrap_or(false)
 }
 
 /// Stops tracking a window (its listeners are removed and the original `focus` restored when its
