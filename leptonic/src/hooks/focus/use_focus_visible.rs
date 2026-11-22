@@ -63,6 +63,10 @@ use crate::utils::{
 // - The replaced `HTMLElement.prototype.focus` is a `Proxy` of the original
 //   (`utils::prototype_focus`), not a JavaScript function, so that a Content Security Policy
 //   without `'unsafe-eval'` allows it.
+// - Removing the override writes the wrapped `focus` back only while the override is still the
+//   prototype's `focus`, and otherwise leaves its `Proxy` forwarding to the wrapped method
+//   (react-aria always writes the original back). The module doc of `utils::prototype_focus`
+//   says why.
 //
 // ## OMITTED FEATURES
 // - The `mousedown`/`mousemove`/`mouseup` fallbacks for environments without `PointerEvent`
@@ -665,7 +669,7 @@ fn override_focus(
     prototype_focus::FocusOverride::install(window, trap)
 }
 
-/// Stops tracking a window (its listeners are removed and the original `focus` restored when its
+/// Stops tracking a window (its listeners are removed and its focus override removed when its
 /// tracking drops).
 #[cfg(not(feature = "ssr"))]
 fn tear_down_window(window: &wasm_bindgen::JsValue) {

@@ -26,6 +26,10 @@
 //   still override it).
 // - The focus override is a `Proxy` of the original `focus` (`utils::prototype_focus`), not a
 //   JavaScript function, so that a Content Security Policy without `'unsafe-eval'` allows it.
+// - Removing the focus override writes the wrapped `focus` back only while the override is still
+//   the prototype's `focus`, and otherwise leaves its `Proxy` forwarding to the wrapped method
+//   (react-aria always writes the original back). The module doc of `utils::prototype_focus`
+//   says why.
 //
 // ## OMITTED FEATURES
 // - `UNSTABLE_overrideFocus` (the focus override for other browsers than WebKit on iOS): an
