@@ -102,7 +102,7 @@ pub fn use_grid_state(input: UseGridStateInput) -> GridState {
         if let (Some(previous), Some(focused)) = (&previous, focused)
             && !current.contains_key(&focused)
         {
-            let next = untrack(|| refocus(previous, &current, &focused, &manager));
+            let next = untrack(|| refocus(previous, &current, &focused, manager));
             manager.set_focused_key(next, None);
         }
         current
@@ -127,7 +127,7 @@ fn refocus(
     previous: &Collection,
     current: &Collection,
     key: &Key,
-    manager: &SelectionManager,
+    manager: SelectionManager,
 ) -> Option<Key> {
     let node = previous.get(key)?;
     // A cell or column header: its row (a header row), and the column to focus in the new row.

@@ -184,13 +184,13 @@ impl SelectionManager {
 
     /// Subscribes the running reactive computation to changes of the node `key` (its content,
     /// its disabled key): a reader of one node reads the collection untracked after this.
-    pub(crate) fn track_node(&self, key: &Key) {
+    pub(crate) fn track_node(self, key: &Key) {
         self.get().nodes.track(key);
     }
 
     /// Whether the collection has no items, tracking only changes of that (not every change of
     /// the collection): for readers in every item.
-    pub(crate) fn is_collection_empty(&self) -> bool {
+    pub(crate) fn is_collection_empty(self) -> bool {
         let manager = self.get();
         manager.emptiness.track();
         manager.collection.with_untracked(|c| c.is_empty())
@@ -303,13 +303,13 @@ impl SelectionManager {
 
     /// Subscribes an item to the focus of its `key` (once per item, until it unmounts): its
     /// readers pass the trigger to [`Self::is_focused_key_by`] instead of subscribing per read.
-    pub(crate) fn subscribe_focus(&self, key: Key) -> ArcTrigger {
+    pub(crate) fn subscribe_focus(self, key: Key) -> ArcTrigger {
         self.get().state.focused_subscribers.subscribe(key)
     }
 
     /// [`Self::is_focused_key`] for an item subscribed to the focus of `key`
     /// ([`Self::subscribe_focus`]): tracks the subscription's `trigger`.
-    pub(crate) fn is_focused_key_by(&self, key: &Key, trigger: &ArcTrigger) -> bool {
+    pub(crate) fn is_focused_key_by(self, key: &Key, trigger: &ArcTrigger) -> bool {
         trigger.track();
         self.get().is_focused_key_untracked(key)
     }
@@ -339,7 +339,7 @@ impl SelectionManager {
     }
 
     /// [`Self::is_selected`] for the item `key` whose readers share `subscription` (one per item).
-    pub(crate) fn is_selected_by(&self, key: &Key, subscription: &SelectionSubscription) -> bool {
+    pub(crate) fn is_selected_by(self, key: &Key, subscription: &SelectionSubscription) -> bool {
         self.get().is_selected(key, Some(subscription))
     }
 
@@ -1113,7 +1113,7 @@ mod tests {
         }
     }
 
-    fn selected(m: &SelectionManager) -> Vec<String> {
+    fn selected(m: SelectionManager) -> Vec<String> {
         let mut keys: Vec<String> = m.selected_keys().iter().map(ToString::to_string).collect();
         keys.sort();
         keys
@@ -1181,7 +1181,7 @@ mod tests {
                 ..Default::default()
             });
             group.select(&k("banana"), None);
-            assert_that!(selected(&group)).is_equal_to(vec!["banana".to_owned()]);
+            assert_that!(selected(group)).is_equal_to(vec!["banana".to_owned()]);
             assert_that!(menu.is_empty()).is_true();
             assert_that!(group.selection_mode()).is_equal_to(SelectionMode::Single);
             assert_that!(menu.selection_mode()).is_equal_to(SelectionMode::Multiple);
@@ -1214,7 +1214,7 @@ mod tests {
             });
             m.select(&k("apple"), None);
             m.select(&k("banana"), None);
-            assert_that!(selected(&m)).is_equal_to(vec!["banana".to_owned()]);
+            assert_that!(selected(m)).is_equal_to(vec!["banana".to_owned()]);
             m.select(&k("banana"), None);
             assert_that!(m.is_empty()).is_true();
         });
@@ -1230,7 +1230,7 @@ mod tests {
             });
             m.select(&k("apple"), None);
             m.select_all();
-            assert_that!(selected(&m)).is_equal_to(vec!["apple".to_owned()]);
+            assert_that!(selected(m)).is_equal_to(vec!["apple".to_owned()]);
             assert_that!(m.raw_selection()).is_not_equal_to(Selection::All);
         });
     }
@@ -1245,7 +1245,7 @@ mod tests {
             });
             m.select(&k("apple"), None);
             m.select(&k("apple"), None);
-            assert_that!(selected(&m)).is_equal_to(vec!["apple".to_owned()]);
+            assert_that!(selected(m)).is_equal_to(vec!["apple".to_owned()]);
         });
     }
 
@@ -1269,7 +1269,7 @@ mod tests {
             let m = manager(multiple());
             m.select(&k("apple"), None);
             m.select(&k("banana"), None);
-            assert_that!(selected(&m)).is_equal_to(vec!["apple".to_owned(), "banana".to_owned()]);
+            assert_that!(selected(m)).is_equal_to(vec!["apple".to_owned(), "banana".to_owned()]);
 
             let m = manager(SelectionOptions {
                 selection_behavior: Signal::stored(SelectionBehavior::Replace),
@@ -1277,10 +1277,10 @@ mod tests {
             });
             m.select(&k("apple"), None);
             m.select(&k("banana"), Some(&PointerType::Mouse));
-            assert_that!(selected(&m)).is_equal_to(vec!["banana".to_owned()]);
+            assert_that!(selected(m)).is_equal_to(vec!["banana".to_owned()]);
             // Touch toggles even with `Replace` behavior.
             m.select(&k("apple"), Some(&PointerType::Touch));
-            assert_that!(selected(&m)).is_equal_to(vec!["apple".to_owned(), "banana".to_owned()]);
+            assert_that!(selected(m)).is_equal_to(vec!["apple".to_owned(), "banana".to_owned()]);
         });
     }
 
@@ -1318,18 +1318,18 @@ mod tests {
             let m = manager(multiple());
             m.replace_selection(&k("apple"));
             m.extend_selection(&k("durian"));
-            assert_that!(selected(&m)).is_equal_to(vec![
+            assert_that!(selected(m)).is_equal_to(vec![
                 "apple".to_owned(),
                 "banana".to_owned(),
                 "durian".to_owned(),
             ]);
             // Extending again replaces the previous range (anchor stays at "apple").
             m.extend_selection(&k("banana"));
-            assert_that!(selected(&m)).is_equal_to(vec!["apple".to_owned(), "banana".to_owned()]);
+            assert_that!(selected(m)).is_equal_to(vec!["apple".to_owned(), "banana".to_owned()]);
             // Backwards from the anchor.
             m.replace_selection(&k("elderberry"));
             m.extend_selection(&k("durian"));
-            assert_that!(selected(&m))
+            assert_that!(selected(m))
                 .is_equal_to(vec!["durian".to_owned(), "elderberry".to_owned()]);
         });
     }
@@ -1346,14 +1346,14 @@ mod tests {
             assert_that!(m.is_select_all()).is_true();
             // `All` only covers what can be selected.
             assert_that!(m.is_selected(&k("cherry"))).is_false();
-            assert_that!(selected(&m)).is_equal_to(vec![
+            assert_that!(selected(m)).is_equal_to(vec![
                 "apple".to_owned(),
                 "banana".to_owned(),
                 "elderberry".to_owned(),
             ]);
             // Deselecting one item turns `All` into an explicit selection.
             m.toggle_selection(&k("apple"));
-            assert_that!(selected(&m))
+            assert_that!(selected(m))
                 .is_equal_to(vec!["banana".to_owned(), "elderberry".to_owned()]);
             m.toggle_select_all();
             assert_that!(m.is_select_all()).is_true();
@@ -1412,7 +1412,7 @@ mod tests {
             assert_that!(m.selection_behavior()).is_equal_to(SelectionBehavior::Replace);
             m.select(&k("apple"), None);
             m.select(&k("banana"), None);
-            assert_that!(selected(&m)).is_equal_to(vec!["banana".to_owned()]);
+            assert_that!(selected(m)).is_equal_to(vec!["banana".to_owned()]);
             // Touch selection mode (a long press) ends once the selection is empty again.
             m.set_selection_behavior(SelectionBehavior::Toggle);
             m.clear_selection();

@@ -49,7 +49,7 @@ pub fn use_list_state(input: UseListStateInput) -> ListState {
         selection,
     } = input;
     let selection = SelectionManager::new(collection, selection);
-    use_focused_key_reset(collection, &selection);
+    use_focused_key_reset(collection, selection);
     ListState {
         collection,
         selection,
@@ -73,7 +73,7 @@ pub fn use_list_state_view(input: UseListStateViewInput) -> ListState {
     crate::metrics::subject!();
     let UseListStateViewInput { state, collection } = input;
     let selection = state.selection.with_collection(collection);
-    use_focused_key_reset(collection, &selection);
+    use_focused_key_reset(collection, selection);
     ListState {
         collection,
         selection,
@@ -81,8 +81,7 @@ pub fn use_list_state_view(input: UseListStateViewInput) -> ListState {
     }
 }
 
-fn use_focused_key_reset(collection: CollectionMemo, selection: &SelectionManager) {
-    let selection = *selection;
+fn use_focused_key_reset(collection: CollectionMemo, selection: SelectionManager) {
     Effect::new(move |previous: Option<Arc<Collection>>| {
         let current = collection.get();
         if let Some(previous) = previous

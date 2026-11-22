@@ -394,7 +394,7 @@ fn selectable_item(input: UseSelectableItemInput) -> UseSelectableItemReturn {
         if flag(|f| f.is_link) {
             match link_behavior.get_untracked() {
                 LinkBehavior::Selection => {
-                    open_link_of(element, &selection, &key, modifiers);
+                    open_link_of(element, selection, &key, modifiers);
                     // Report the (unchanged) selection, e.g. so a menu closes.
                     selection.set_selected_keys(untrack(|| selection.selected_keys()));
                     return;
@@ -435,7 +435,7 @@ fn selectable_item(input: UseSelectableItemInput) -> UseSelectableItemReturn {
             }
         }
         if flag(|f| f.has_link_action) {
-            open_link_of(element, &selection, &key.get_value(), modifiers);
+            open_link_of(element, selection, &key.get_value(), modifiers);
         }
     };
 
@@ -739,7 +739,7 @@ pub const ITEM_ACTION_EVENT: &str = "leptonic-item-action";
 /// Opens the link of the item `key` (if it has one) as a click on `element` with `modifiers` would.
 fn open_link_of(
     element: CapturedElement,
-    selection: &SelectionManager,
+    selection: SelectionManager,
     key: &Key,
     modifiers: Modifiers,
 ) {
