@@ -104,7 +104,7 @@ pub fn is_inert(element: &web_sys::Element) -> bool {
 /// for form autofill, or a tree row's expand button (react-aria's `data-react-aria-prevent-focus`).
 pub const PREVENT_FOCUS_ATTRIBUTE: &str = "data-leptonic-prevent-focus";
 
-/// The [`PREVENT_FOCUS_ATTRIBUTE`] as an attribute to spread onto an element.
+/// The attribute `data-leptonic-prevent-focus="true"` as an attribute to spread onto an element.
 pub type PreventFocusAttr =
     leptos::tachys::html::attribute::custom::CustomAttr<&'static str, &'static str>;
 

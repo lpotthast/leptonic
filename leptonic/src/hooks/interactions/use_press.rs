@@ -530,7 +530,7 @@ pub struct UsePressReturn {
 
 /// The handlers and attributes of `use_press` for the pressable element.
 ///
-/// [`UsePressReturn::props`] wraps them with the element's styles: `into_parts()` gives the
+/// [`UsePressReturn::target`] wraps them with the element's styles: `into_parts()` gives the
 /// attributes to spread (`<div {..attrs}>`) and the styles to apply; `into_inner()` gives these
 /// props, e.g. to chain a handler of the element's own before spreading them with
 /// [`into_attrs()`](IntoAttrs::into_attrs).
