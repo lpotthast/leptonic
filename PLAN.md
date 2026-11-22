@@ -10,7 +10,16 @@ starts with a failing test.
 
 - **The test-app doesn't build** (2026-11-22): it patches Leptos with `~/dev/leptos`, branch `leptonic-metrics`
   (`reactive_graph`'s `metrics` feature), and that branch no longer exists there (`~/dev/leptos` is on `main`,
-  0.9.0-rc0). No browser test can run until it is back. Then add the cases below ("Coverage gaps": CSP, iframe focus).
+  0.9.0-rc0). No browser test can run until it is back. Then add the cases below ("Coverage gaps": CSP, focus
+  overrides).
+- **Content Security Policy** (2026-11-22, "Content Security Policy", `leptos-and-dom.md`):
+  - On iOS, `use_prevent_scroll`'s `overscroll-behavior: contain` rule is a constructed style sheet, whose anonymous
+    layer comes after the layers of the document's style sheets. So it now overrides an `overscroll-behavior` that an
+    app sets in a layer (Tailwind 4's utilities), which react-aria's prepended `<style>` doesn't. Accept it, or find
+    another way to make the rule the weakest?
+  - A lint against code from strings: clippy's `disallowed-methods` for `js_sys::Function::new_*`, `js_sys::eval` and
+    the string timers?
+  - The iOS path of `use_prevent_scroll` (its focus override and style sheet) has run in no WebKit yet.
 - **Leptos issues to file** (repros and drafts in `~/dev/leptos-issue-repros/`; file them?):
   - `a-effect-skips-run` (reactive_graph 0.2.15, also 0.9.0-beta2): an effect run is skipped when a memo recomputes
     while the effect checks a downstream memo that comes out unchanged ("Effect Read Order", `leptos-and-dom.md`).
@@ -479,7 +488,8 @@ allocated bytes (`documentation/conventions.md`).
 - [ ] Coverage gaps:
   - A fixture under a strict Content Security Policy (nonce scripts, no `'unsafe-eval'`, `style-src 'self'`): no
     `securitypolicyviolation` while hooks set up and overlays open. A programmatic `focus()` in a tracked iframe keeps
-    the modality (`prototype_focus::prototype_and_focus` across windows).
+    the modality (`prototype_focus::prototype_and_focus` across windows). Focus overrides removed out of order keep the
+    later ones, and a kept reference to a removed override's wrapper still focuses (`prototype_focus::FocusOverride`).
   - Atoms no fixture uses: `FocusManagerProvider`, `ClearPressResponder`, `SliderMarks`/`SliderMark`.
   - Behaviors without any test: DnD auto-scroll (`use_auto_scroll`, WebKit-only), the long-press-to-select
     description (`use_highlight_selection_description`).

@@ -245,9 +245,16 @@ values computed at runtime through the non-panicking helpers in `utils/styles.rs
 
 ## Content Security Policy
 
-Apps may send a strict Content Security Policy: scripts only with a nonce and without `'unsafe-eval'`, style sheets
-only from files (`style-src 'self'`), `style` attributes allowed (`style-src-attr 'unsafe-inline'`, which the
-attributes that `Styles` writes need). Leptonic works under such a policy:
+Apps may send a strict Content Security Policy: scripts only with a nonce and without `'unsafe-eval'`, and style sheets
+only from files (`style-src 'self'`). Leptonic works under such a policy, which must still allow two things:
+
+- **`'wasm-unsafe-eval'`** in `script-src`, because the browser compiles the app's wasm module.
+- **`style-src-attr 'unsafe-inline'`**, because hooks and atoms set `style` attributes: the ones that `Styles` writes,
+  those that the server renders (`use_press`' `touch-action`, visually hidden elements), and those that leptonic sets
+  with `set_attribute("style", ..)` (the live announcer, `use_description`'s hidden descriptions). A style set through
+  CSSOM (`element.style().set_property(..)`) needs nothing.
+
+Code follows these rules:
 
 - **No JavaScript from strings:** no `js_sys::Function::new_*`, `eval` or string timers (js-sys' feature
   `unsafe-eval`, which leptonic doesn't enable). A wrapper that needs the `this` of its call is a `Proxy` whose

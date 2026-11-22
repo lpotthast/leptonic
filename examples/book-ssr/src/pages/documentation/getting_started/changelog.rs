@@ -29,6 +29,10 @@ const RELEASES: &[Release] = &[
                  icons.",
                     "Every build needs the `--cfg=web_sys_unstable_apis` rustflag, not only builds with clipboard support. \
                  See Installation.",
+                    "Leptonic works under a strict Content Security Policy: it evaluates no string as JavaScript, so \
+                 `script-src` needs no `'unsafe-eval'`, and it adds no `<style>` element, so `style-src` needs no \
+                 nonce. The policy must allow `'wasm-unsafe-eval'` for the wasm module and `style-src-attr \
+                 'unsafe-inline'` for the `style` attributes that hooks and atoms set.",
                 ],
             ),
             (

@@ -13,6 +13,12 @@ documents `README.md` lists; git history has the details. Most recent first.
   trap now (`utils/prototype_focus.rs`), and js-sys' `unsafe-eval` feature is no longer needed. `use_prevent_scroll`
   adopts a constructed style sheet instead of injecting a `<style>` element. The focus override of an iframe's window
   no longer fails on `instanceof Object` across windows. Not run in the browser: the test-app doesn't build (`PLAN.md`).
+- Removing a focus override disarms its `Proxy` (calls go to the wrapped method) and writes the wrapped method back only
+  while the override is the prototype's `focus` (`prototype_focus::FocusOverride`), so a kept reference doesn't throw
+  and removing overrides out of order keeps the later ones. The live announcer clears its logs with
+  `set_text_content(None)` instead of `inner_html`.
+- `just verify`'s earlier failures: clippy's release run (`SelectionManager` by value), `just doc` (two broken links)
+  and three `utils::reactions` tests under `ssr`, which tested arming that the server leaves out on purpose.
 
 ### 2026-10-22
 
