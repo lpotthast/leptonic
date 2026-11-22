@@ -336,6 +336,7 @@ mod tests {
     /// reset), and a flag that became `true` after arming (in the same tick) reacts in the
     /// effect's first run, as an effect created earlier would on that change.
     #[test]
+    #[cfg(not(feature = "ssr"))]
     fn armed_reactions_react_from_the_arming_on() {
         with_owner(|| {
             let flag = RwSignal::new(false);
@@ -362,6 +363,22 @@ mod tests {
         });
     }
 
+    /// On the server, no state begins, so an armed reaction never runs, even when its flag becomes
+    /// `true`. The tests of arming on the client are left out there.
+    #[test]
+    #[cfg(feature = "ssr")]
+    fn nothing_arms_on_the_server() {
+        with_owner(|| {
+            let flag = RwSignal::new(false);
+            let (count, react) = counter();
+            let arm = sharing_one_effect(|| when_true_once_armed(flag.into(), react));
+            arm.arm();
+            flag.set(true);
+            flush_effects();
+            assert_that!(count.load(Ordering::Relaxed)).is_equal_to(0);
+        });
+    }
+
     /// A constant flag needs no effect: `false` never resets, and `true` lets no state begin
     /// (the hooks don't arm while it holds).
     #[test]
@@ -383,6 +400,7 @@ mod tests {
 
     /// Arming one hook of a group creates the group's one effect, which runs every reaction.
     #[test]
+    #[cfg(not(feature = "ssr"))]
     fn arming_a_shared_group_creates_its_one_effect() {
         with_owner(|| {
             let first = RwSignal::new(false);
@@ -414,6 +432,7 @@ mod tests {
     /// With a reaction that applies from the start (`when_true`), the group's effect exists after
     /// the group, and arming adds none.
     #[test]
+    #[cfg(not(feature = "ssr"))]
     fn an_eager_reaction_creates_the_shared_effect_at_once() {
         with_owner(|| {
             let eager = RwSignal::new(false);
