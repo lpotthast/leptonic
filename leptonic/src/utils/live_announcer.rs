@@ -242,10 +242,10 @@ impl LiveAnnouncer {
 
     fn clear(&self, assertiveness: Option<Assertiveness>) {
         if assertiveness.is_none_or(|a| a == Assertiveness::Assertive) {
-            self.assertive_log.set_inner_html("");
+            self.assertive_log.set_text_content(None);
         }
         if assertiveness.is_none_or(|a| a == Assertiveness::Polite) {
-            self.polite_log.set_inner_html("");
+            self.polite_log.set_text_content(None);
         }
     }
 }
